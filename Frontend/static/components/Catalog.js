@@ -20,6 +20,7 @@ const MovieCarousel = {
     subtitle: { type: String, default: "" },
     emptyMessage: { type: String, default: "" },
     interactive: { type: Boolean, default: true },
+    rows: { type: Number, default: 1 },
   },
   emits: ["select-movie", "toggle-favorite"],
   methods: {
@@ -37,8 +38,8 @@ const MovieCarousel = {
           <button class="carousel-control" type="button" :aria-label="'Películas siguientes: ' + title" @click="scrollMovies(1)">→</button>
         </div>
       </div>
-      <div v-if="movies.length" ref="carousel" class="movie-carousel" role="region" :aria-label="'Carrusel: ' + title" tabindex="0">
-        <div class="movie-grid" aria-live="polite">
+      <div v-if="movies.length" ref="carousel" class="movie-carousel" :class="{ 'movie-carousel-multirow': rows > 1 }" role="region" :aria-label="'Carrusel: ' + title" tabindex="0">
+        <div class="movie-grid" :class="{ 'movie-grid-multirow': rows > 1 }" aria-live="polite">
           <MovieCard v-for="movie in movies" :key="movie.id" :movie="movie" :is-favorite="favorites.includes(movie.id)" :interactive="interactive"
             @select="$emit('select-movie', $event)" @toggle-favorite="$emit('toggle-favorite', $event)" />
         </div>
@@ -55,11 +56,20 @@ window.Catalog = {
   data: () => ({
     movies: [], favorites: [], favoriteMovies: [], myContent: [],
     trendingMovies: [], recommendedMovies: [], genreRows: GENRE_SECTIONS.map((section) => ({ ...section, movies: [] })),
-    isAuthenticated: Boolean(localStorage.getItem(TOKEN_KEY)), personalLoading: false, personalError: "", personalRequestId: 0,
-    skip: 0, loading: false, hasMore: true, error: "", query: "", genre: "", sort: "rating",
+    isAuthenticated: false, personalLoading: false, personalError: "", personalRequestId: 0,
+    skip: 0, loading: false, hasMore: false, error: "", query: "", genre: "", sort: "rating", catalogRequestId: 0,
     minRating: 0, releaseYear: "", earliestMovieYear: EARLIEST_MOVIE_YEAR, currentYear: new Date().getFullYear(), showExtraFilters: false,
   }),
   computed: {
+    hasActiveFilters() {
+      return Boolean(
+        this.query.trim()
+        || this.genre
+        || this.releaseYear
+        || this.minRating > 0
+        || this.sort !== "rating"
+      );
+    },
     ratingLabel() { return this.minRating ? `${this.minRating}+ rating` : "Cualquier rating"; },
     yearError() {
       if (!this.releaseYear) return "";
@@ -109,36 +119,60 @@ window.Catalog = {
       }
     },
     async load(reset = false) {
-      if (this.yearError) return;
-      if (this.loading) return;
-      if (reset) {
-        if (this.$refs.movieCarousel) this.$refs.movieCarousel.scrollLeft = 0;
-        this.skip = 0; this.movies = []; this.hasMore = true;
+      if (this.yearError) {
+        if (reset) {
+          this.catalogRequestId++;
+          this.loading = false;
+        }
+        return;
       }
+      if (reset && !this.hasActiveFilters) {
+        this.catalogRequestId++;
+        this.movies = [];
+        this.skip = 0;
+        this.hasMore = false;
+        this.loading = false;
+        this.error = "";
+        return;
+      }
+      if (this.loading && !reset) return;
+      if (reset) {
+        this.skip = 0;
+        this.movies = [];
+        this.hasMore = true;
+      }
+      const requestId = ++this.catalogRequestId;
       this.loading = true; this.error = "";
       try {
         const page = await request(`${API_URL}?${this.filters()}`);
+        if (requestId !== this.catalogRequestId) return;
         page.forEach((movie) => this.movies.push(movie));
         this.skip += page.length; this.hasMore = page.length === PAGE_SIZE;
       } catch (error) {
+        if (requestId !== this.catalogRequestId) return;
         this.error = "No se pudo cargar el catálogo. Verifica que la API esté activa.";
         console.error(error);
-      } finally { this.loading = false; }
+      } finally {
+        if (requestId === this.catalogRequestId) this.loading = false;
+      }
     },
     async loadPersonalCollections() {
       const requestId = ++this.personalRequestId;
-      this.isAuthenticated = Boolean(localStorage.getItem(TOKEN_KEY));
-      if (!this.isAuthenticated) {
+      if (!localStorage.getItem(TOKEN_KEY)) {
         this.personalLoading = false;
-        this.favorites = [];
-        this.favoriteMovies = [];
-        this.myContent = [];
-        this.personalError = "";
+        this.clearPersonalCollections();
         return;
       }
+      this.isAuthenticated = false;
+      this.favorites = [];
+      this.favoriteMovies = [];
+      this.myContent = [];
       this.personalLoading = true;
       this.personalError = "";
       try {
+        await request(`${API_BASE_URL}/users/me`, { headers: authHeaders() });
+        if (requestId !== this.personalRequestId) return;
+        this.isAuthenticated = true;
         const [favorites, rents, purchases] = await Promise.all([
           request(`${API_BASE_URL}/favorites/me`, { headers: authHeaders() }),
           request(`${API_BASE_URL}/rents/me`, { headers: authHeaders() }),
@@ -175,11 +209,24 @@ window.Catalog = {
         ].sort((a, b) => new Date(b.content_date) - new Date(a.content_date));
       } catch (error) {
         if (requestId !== this.personalRequestId) return;
+        if (error.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          this.clearPersonalCollections();
+          return;
+        }
+        this.isAuthenticated = Boolean(localStorage.getItem(TOKEN_KEY));
         this.personalError = "No se pudo cargar tu contenido. Vuelve a iniciar sesión.";
         console.error(error);
       } finally {
         if (requestId === this.personalRequestId) this.personalLoading = false;
       }
+    },
+    clearPersonalCollections() {
+      this.isAuthenticated = false;
+      this.favorites = [];
+      this.favoriteMovies = [];
+      this.myContent = [];
+      this.personalError = "";
     },
     async toggleFavorite(movie) {
       if (!this.isAuthenticated) {
@@ -219,7 +266,7 @@ window.Catalog = {
     authRevision() { this.loadPersonalCollections(); },
   },
   mounted() {
-    this.load(true);
+    if (this.hasActiveFilters) this.load(true);
     this.loadHighlights();
     this.loadPersonalCollections();
   },
@@ -227,9 +274,6 @@ window.Catalog = {
     <section class="catalog-section" id="discover" aria-labelledby="discover-title">
       <div class="section-heading"><div><p class="eyebrow">Santos TV · Películas</p><h1 id="discover-title">Catálogo de películas</h1>
         <p class="catalog-subtitle">Busca por título o filtra por género, año y calificación.</p></div>
-        <div class="catalog-tools">
-          <span class="movie-count">{{ movies.length }} película{{ movies.length === 1 ? "" : "s" }}</span>
-        </div>
       </div>
       <form id="movie-filters" class="filter-bar" @submit.prevent="load(true)">
         <label class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><input v-model="query" type="search" placeholder="Buscar película" autocomplete="off" @input="debounceLoad"></label>
@@ -251,6 +295,9 @@ window.Catalog = {
         </div>
       </div>
       <p class="status-message" :class="{ error }" role="status">{{ error || (loading && !movies.length ? "Cargando películas..." : "") }}</p>
+      <MovieCarousel v-if="hasActiveFilters" title="Resultados" :subtitle="loading ? 'Buscando...' : movies.length + ' resultados'" :movies="movies" :favorites="favorites" :rows="3"
+        :empty-message="loading ? 'Buscando películas...' : 'No encontramos películas con esos filtros.'"
+        @select-movie="$emit('select-movie', $event)" @toggle-favorite="toggleFavorite" />
       <template v-if="isAuthenticated">
         <p v-if="personalError" class="status-message error" role="alert">{{ personalError }}</p>
         <MovieCarousel title="Mi lista de favoritos" subtitle="Películas guardadas para después" :movies="favoriteMovies" :favorites="favorites"
@@ -260,9 +307,6 @@ window.Catalog = {
           :empty-message="personalLoading ? 'Cargando tu contenido...' : 'Aún no tienes películas rentadas o compradas.'"
           @toggle-favorite="toggleFavorite" />
       </template>
-      <MovieCarousel title="Catálogo" subtitle="Todas las películas" :movies="movies" :favorites="favorites"
-        :empty-message="loading ? 'Cargando películas...' : 'No encontramos películas con esos filtros.'"
-        @select-movie="$emit('select-movie', $event)" @toggle-favorite="toggleFavorite" />
       <MovieCarousel title="Tendencias" subtitle="Estrenos y películas más recientes" :movies="trendingMovies" :favorites="favorites"
         @select-movie="$emit('select-movie', $event)" @toggle-favorite="toggleFavorite" />
       <MovieCarousel title="Recomendadas" subtitle="Las mejor calificadas" :movies="recommendedMovies" :favorites="favorites"

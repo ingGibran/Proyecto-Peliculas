@@ -22,6 +22,10 @@ async function apiError(response) {
 
 async function request(url, options = {}) {
   const response = await fetch(url, options);
-  if (!response.ok) throw new Error(await apiError(response));
+  if (!response.ok) {
+    const error = new Error(await apiError(response));
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }

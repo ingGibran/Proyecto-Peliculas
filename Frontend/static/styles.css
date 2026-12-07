@@ -331,6 +331,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 1.2rem;
   min-height: 100px;
 }
+.movie-grid-multirow {
+  display: grid;
+  gap: .85rem;
+  grid-auto-columns: clamp(145px, 16vw, 190px);
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-template-rows: repeat(3, auto);
+}
 .movie-card {
   border: 1px solid #e4ebe3;
   border-radius: 14px;
@@ -506,7 +514,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .header-actions { gap: .2rem; }
   .search-link, .account-button { font-size: .82rem; padding: .6rem .72rem; }
   .section-heading { align-items: stretch; flex-direction: column; gap: .75rem; }
-  .catalog-tools { justify-content: space-between; }
   .movie-shelf { margin-top: 2rem; }
   .movie-shelf-header { align-items: center; }
   .shelf-subtitle { font-size: .76rem; }
