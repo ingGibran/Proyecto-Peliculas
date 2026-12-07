@@ -1,6 +1,6 @@
 window.AccountModal = {
   props: { open: Boolean },
-  emits: ["close", "select-movie"],
+  emits: ["close", "select-movie", "auth-changed"],
   data: () => ({ tab: "login", user: null, status: "", error: "", favorites: [], rents: [], purchases: [] }),
   computed: { loggedIn() { return Boolean(this.user); } },
   methods: {
@@ -18,6 +18,7 @@ window.AccountModal = {
         const body = new URLSearchParams({ username: data.get("email"), password: data.get("password") });
         const result = await this.submit("/users/login", null, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
         localStorage.setItem(TOKEN_KEY, result.access_token); await this.loadProfile();
+        if (localStorage.getItem(TOKEN_KEY)) this.$emit("auth-changed");
         this.status = "Sesión iniciada."; this.error = false; event.target.reset();
       } catch (_) {}
     },
@@ -27,7 +28,7 @@ window.AccountModal = {
     },
     async loadProfile() {
       try { this.user = await request(`${API_BASE_URL}/users/me`, { headers: authHeaders() }); this.tab = "profile"; }
-      catch (error) { localStorage.removeItem(TOKEN_KEY); this.user = null; this.status = error.message; this.error = true; }
+      catch (error) { localStorage.removeItem(TOKEN_KEY); this.user = null; this.status = error.message; this.error = true; this.$emit("auth-changed"); }
     },
     async loadContent() {
       try {
@@ -51,7 +52,7 @@ window.AccountModal = {
       try { this.user = await request(`${API_BASE_URL}/users/me`, { method: "PATCH", headers: authHeaders(true), body: JSON.stringify(payload) }); this.status = "Perfil actualizado."; this.error = false; event.target.elements.password.value = ""; }
       catch (error) { this.status = error.message; this.error = true; }
     },
-    logout() { localStorage.removeItem(TOKEN_KEY); this.user = null; this.tab = "login"; this.status = "Sesión cerrada."; this.error = false; },
+    logout() { localStorage.removeItem(TOKEN_KEY); this.user = null; this.tab = "login"; this.status = "Sesión cerrada."; this.error = false; this.$emit("auth-changed"); },
     formatDate(value) { return new Date(value).toLocaleDateString("es-MX", { year: "numeric", month: "short", day: "numeric" }); },
   },
   watch: {

@@ -1,5 +1,9 @@
 window.MovieCard = {
-  props: { movie: { type: Object, required: true }, isFavorite: Boolean },
+  props: {
+    movie: { type: Object, required: true },
+    isFavorite: Boolean,
+    interactive: { type: Boolean, default: true },
+  },
   emits: ["select", "toggle-favorite"],
   computed: {
     posterStyle() {
@@ -9,10 +13,15 @@ window.MovieCard = {
     rating() {
       return this.movie.average_rating ? `★ ${Number(this.movie.average_rating).toFixed(1)}` : "Sin rating";
     },
+    meta() {
+      if (this.movie.meta_label) return this.movie.meta_label;
+      const duration = this.movie.runtime_minutes ? `${this.movie.runtime_minutes} min` : "Largometraje";
+      return `${this.movie.release_year || "—"} · ${duration}`;
+    },
   },
   template: `
     <article class="movie-card">
-      <div class="poster" :style="{ background: posterStyle }" @click="$emit('select', movie)">
+      <div class="poster" :class="{ 'poster-static': !interactive }" :style="{ background: posterStyle }" @click="interactive && $emit('select', movie)">
         <img v-if="movie.poster_url" class="poster-image" :src="movie.poster_url"
           :alt="'Portada de ' + movie.title" loading="lazy">
         <span class="poster-title">{{ movie.title }}</span>
@@ -24,7 +33,7 @@ window.MovieCard = {
       </div>
       <div class="movie-info">
         <h3 class="movie-title" :title="movie.title">{{ movie.title }}</h3>
-        <span class="movie-meta">{{ movie.release_year || "—" }} · {{ movie.runtime_minutes || "Feature film" }}{{ movie.runtime_minutes ? " min" : "" }}</span>
+        <span class="movie-meta">{{ meta }}</span>
         <span class="rating">{{ rating }}</span>
       </div>
     </article>
